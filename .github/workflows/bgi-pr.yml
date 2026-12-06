@@ -1,0 +1,48 @@
+name: BGI-PR 应用补丁并构建
+
+on:
+  push:
+    branches:
+      - ci/bgi-pr
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply-and-build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: 检出上游基线
+        uses: actions/checkout@v4
+        with:
+          ref: refactor/20260930
+          fetch-depth: 1
+
+      - name: 应用补丁并推送 PR 分支
+        shell: pwsh
+        run: |
+          git config --global core.autocrlf false
+          git config user.name "ZYTEric"
+          git config user.email "ZYTEric@users.noreply.github.com"
+          git reset --hard
+          git checkout -B feat/image-region-tobase64
+          git apply --check --verbose --ignore-whitespace .github/bgi-pr.patch
+          git apply --verbose --ignore-whitespace .github/bgi-pr.patch
+          git add "BetterGenshinImpact/GameTask/Model/Area/ImageRegion.cs" "Test/BetterGenshinImpact.UnitTest/GameTaskTests/Model/ImageRegionTests.cs"
+          git commit -m "feat(script): 为 ImageRegion 增加 ToBase64 编码接口"
+          git push --force origin HEAD:feat/image-region-tobase64
+
+      - name: 安装 .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: 编译
+        shell: pwsh
+        run: dotnet msbuild BetterGenshinImpact.sln -restore -p:Configuration=Debug -nologo -tl:off -clp:ErrorsOnly
+
+      - name: 运行 ImageRegion 单元测试
+        shell: pwsh
+        run: dotnet test "Test/BetterGenshinImpact.UnitTest/BetterGenshinImpact.UnitTest.csproj" -c Debug --no-build --filter "FullyQualifiedName~ImageRegionTests" --logger "console;verbosity=detailed"
