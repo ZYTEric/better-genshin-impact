@@ -54,6 +54,41 @@ public class ImageRegion : Region
         }
     }
 
+    /// <summary>
+    /// 把当前区域编码为 Base64 文本。
+    /// <para>
+    /// 供脚本把画面发送给外部服务（远程识图、远程推理等）使用：<c>http.request</c> 的 body 只接受字符串，
+    /// 这里直接给出可嵌入 JSON 的 Base64 文本，脚本无需先落盘再读取。
+    /// </para>
+    /// </summary>
+    /// <param name="format">编码格式，支持 jpg / png，默认 jpg。</param>
+    /// <param name="quality">JPEG 质量（1-100），仅对 jpg 生效。</param>
+    /// <returns>不含 data URI 前缀的 Base64 文本。</returns>
+    /// <exception cref="ObjectDisposedException">区域已释放。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">格式或质量不合法。</exception>
+    public string ToBase64(string format = "jpg", int quality = 90)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (SrcMat.Empty())
+        {
+            throw new InvalidOperationException("区域图像为空，无法编码");
+        }
+
+        if (quality is < 1 or > 100)
+        {
+            throw new ArgumentOutOfRangeException(nameof(quality), quality, "JPEG 质量必须在 1-100 之间");
+        }
+
+        byte[] encoded = (format ?? string.Empty).ToLowerInvariant() switch
+        {
+            "jpg" or "jpeg" => SrcMat.ImEncode(".jpg", new ImageEncodingParam(ImwriteFlags.JpegQuality, quality)),
+            "png" => SrcMat.ImEncode(".png"),
+            _ => throw new ArgumentOutOfRangeException(nameof(format), format, "仅支持 jpg / png")
+        };
+
+        return Convert.ToBase64String(encoded);
+    }
+
     public ImageRegion(Mat mat, int x, int y, Region? owner = null, INodeConverter? converter = null,
         IMaskWindowDrawingBoard? drawingBoard = null) : base(x, y, mat.Width, mat.Height, owner, converter, drawingBoard)
     {
