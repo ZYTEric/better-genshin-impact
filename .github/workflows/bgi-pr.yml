@@ -14,11 +14,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
-      - name: 检出上游基线
+      - name: 检出工作流分支
         uses: actions/checkout@v4
         with:
-          ref: refactor/20260930
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: 应用补丁并推送 PR 分支
         shell: pwsh
@@ -27,14 +26,21 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "$what 失败，退出码 $LASTEXITCODE" }
           }
 
+          # 补丁文件在 ci/bgi-pr 分支，先拷到 TEMP，切到上游基线后不丢
+          Copy-Item ".github/bgi-pr.patch" "$env:RUNNER_TEMP/bgi-pr.patch" -Force
+
           git config --global core.autocrlf false
           git config user.name "ZYTEric"
           git config user.email "ZYTEric@users.noreply.github.com"
-          git checkout -B feat/image-region-tobase64
-          Assert-Ok "checkout"
+
+          git fetch --depth=1 origin refactor/20260930
+          Assert-Ok "git fetch"
+
+          git checkout -B feat/image-region-tobase64 FETCH_HEAD
+          Assert-Ok "git checkout"
 
           # 只往索引里打补丁，避开 Windows 工作区 CRLF 导致的 git apply 失败
-          git apply --cached --verbose --ignore-whitespace .github/bgi-pr.patch
+          git apply --cached --verbose --ignore-whitespace "$env:RUNNER_TEMP/bgi-pr.patch"
           Assert-Ok "git apply --cached"
 
           git commit -m "feat(script): 为 ImageRegion 增加 ToBase64 编码接口"
