@@ -23,21 +23,45 @@ jobs:
       - name: 应用补丁并推送 PR 分支
         shell: pwsh
         run: |
+          function Assert-Ok([string]$what) {
+            if ($LASTEXITCODE -ne 0) { throw "$what 失败，退出码 $LASTEXITCODE" }
+          }
+
           git config --global core.autocrlf false
           git config user.name "ZYTEric"
           git config user.email "ZYTEric@users.noreply.github.com"
-          git reset --hard
           git checkout -B feat/image-region-tobase64
-          git apply --check --verbose --ignore-whitespace .github/bgi-pr.patch
-          git apply --verbose --ignore-whitespace .github/bgi-pr.patch
-          git add "BetterGenshinImpact/GameTask/Model/Area/ImageRegion.cs" "Test/BetterGenshinImpact.UnitTest/GameTaskTests/Model/ImageRegionTests.cs"
+          Assert-Ok "checkout"
+
+          # 只往索引里打补丁，避开 Windows 工作区 CRLF 导致的 git apply 失败
+          git apply --cached --verbose --ignore-whitespace .github/bgi-pr.patch
+          Assert-Ok "git apply --cached"
+
           git commit -m "feat(script): 为 ImageRegion 增加 ToBase64 编码接口"
+          Assert-Ok "git commit"
+
+          git log --oneline -1
+          git show --stat --oneline HEAD | Out-String | Write-Host
+
           git push --force origin HEAD:feat/image-region-tobase64
+          Assert-Ok "git push"
+
+          # 同步工作区到新提交，供后续编译使用
+          git reset --hard HEAD
+          Assert-Ok "git reset"
 
       - name: 安装 .NET 10 SDK
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+
+      - name: 确认补丁已生效
+        shell: pwsh
+        run: |
+          if (-not (Select-String -Path "BetterGenshinImpact/GameTask/Model/Area/ImageRegion.cs" -Pattern "public string ToBase64" -Quiet)) {
+            throw "ToBase64 未写入工作区"
+          }
+          Get-ChildItem "Test/BetterGenshinImpact.UnitTest/GameTaskTests/Model/ImageRegionTests.cs" | Select-Object FullName,Length
 
       - name: 编译
         shell: pwsh
